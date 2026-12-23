@@ -1,5 +1,7 @@
 # Hex Crawl
 
+[![Listed on Cartouche](https://raw.githubusercontent.com/thekannen/cartouche-mods/main/badge.svg)](https://github.com/thekannen/cartouche-mods)
+
 Numbers the hexes or squares of your map's grid. A mod for Wonderdraft, loaded by
 [Cartouche](https://github.com/thekannen/cartouche), a free mod manager.
 
