@@ -1,0 +1,10 @@
+{
+  "app": "wonderdraft",
+  "id": "hex-crawl",
+  "name": "Hex Crawl",
+  "version": "0.1.0",
+  "entry": "main.gd",
+  "supported_wonderdraft": ["1.1.8.2"],
+  "icon": "icon.png",
+  "repo": "thekannen/hex-crawl"
+}

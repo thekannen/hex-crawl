@@ -1,0 +1,16 @@
+# Game files: never commit them
+*.pck
+
+# Maps and exports from testing: never commit them
+*.wonderdraft_map
+exports/
+
+# Release builds (tools/release.py), attached to releases
+dist/
+__pycache__/
+
+# Godot and editors
+.import/
+.vscode/
+.DS_Store
+Thumbs.db
