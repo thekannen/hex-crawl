@@ -110,6 +110,9 @@ Checked live with Wonderdraft 1.1.8.2 on macOS:
 
 Untested:
 
-- Windows and Linux.
+- Linux.
+- Windows, apart from a short try on Windows 11: numbering, three of the four number
+  styles, size and outline, marking explored hexes, and exporting player maps as PNG in normal and double
+  size.
 - The panel with a mouse in someone's hand: the checks set it from code, and with simulated
   clicks, drags and keys.
