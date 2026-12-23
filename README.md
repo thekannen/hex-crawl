@@ -110,7 +110,8 @@ works: [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Supported versions
 
-Wonderdraft 1.1.8.2. Tested on macOS only; Windows and Linux are untested.
+Wonderdraft 1.1.8.2. Tested on macOS. Numbering, marking explored hexes and
+exporting player maps were also tried on Windows 11. Linux is untested.
 
 ## Develop
 
