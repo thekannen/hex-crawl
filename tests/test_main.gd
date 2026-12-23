@@ -3,111 +3,10 @@ extends Reference
 
 const Main = preload("res://hex-crawl/main.gd")
 const Store = preload("res://hex-crawl/store.gd")
-const FakeTool = preload("res://tests/fake_tool.gd")
+const World = preload("res://tests/world.gd")
 
 const MAP = "user://test-map.wonderdraft_map"
 const OTHER = "user://test-other.wonderdraft_map"
-
-
-class FakeCanvas:
-	extends Node
-	var grid = Node2D.new()
-	var grid_tool = FakeTool.new()
-
-	func _init():
-		add_child(grid)
-		grid_tool.grid = Node2D.new()
-		grid.add_child(grid_tool.grid)
-
-
-class FakeEditor:
-	extends Label
-	var loading_bar = Control.new()
-
-	func _init():
-		loading_bar.hide()
-		add_child(loading_bar)
-
-
-class FakeGlobal:
-	extends Node
-	var canvas = null
-	var editor = null
-	var map_file_path = null
-	var is_saving = false
-	var is_modified = false
-	var is_backup_queued = false
-
-	func set_modified():
-		is_modified = true
-
-
-class World:
-	extends Reference
-	var cartouche
-	var panel
-	var global
-	var main
-
-	func _init(data_dir = ""):
-		var root = Engine.get_main_loop().get_root()
-		cartouche = root.get_node("Cartouche")
-		panel = cartouche.Panel.new()
-		cartouche.panel = panel
-		root.add_child(panel)
-		global = FakeGlobal.new()
-		global.name = "global"
-		global.editor = FakeEditor.new()
-		global.add_child(global.editor)
-		root.add_child(global)
-		main = Main.new()
-		main._cartouche_init({"data_dir": data_dir})
-		root.add_child(main)
-
-	func open(path):
-		if global.canvas != null:
-			global.canvas.free()
-		global.canvas = FakeCanvas.new()
-		global.add_child(global.canvas)
-		global.map_file_path = path
-		global.is_modified = false
-		main._process(0.0)
-
-	func set(key, value):
-		var c = main._controls[key]
-		if c is OptionButton:
-			c.select(value)
-			c.emit_signal("item_selected", value)
-		elif c is ColorPickerButton:
-			c.color = value
-			c.emit_signal("color_changed", value)
-		elif c is Range:
-			c.value = value
-		else:
-			c.pressed = value
-			c.emit_signal("toggled", value)  # as a click does
-		main._process(0.0)
-
-	# How a save of the user's own looks to the mod: the path and the flags, for a while.
-	func save(path):
-		global.is_saving = true
-		global.map_file_path = path
-		global.is_modified = false
-		main._process(0.0)
-		global.is_saving = false
-		main._process(0.0)
-
-	func drawn():
-		var n = 0
-		for chunk in main._overlay.chunks():
-			n += chunk.texts.size()
-		return n
-
-	func close():
-		main.free()
-		global.free()
-		cartouche.panel = null
-		panel.free()
 
 
 func _clear():
@@ -355,6 +254,23 @@ func test_another_map_failed_to_open(t):
 	_clear()
 
 
+func test_a_save_while_a_backup_is_due(t):
+	_clear()
+	var w = World.new()
+	w.open(MAP)
+	w.set("show", true)
+	w.set("size", 33)
+	w.global.is_backup_queued = true
+	w.main._process(0.0)
+	w.save(MAP)
+	t.eq(int(Store.read(Store.path_for(MAP)).data.numbers.size), 33, "saved by the user: written")
+	w.main._process(0.0)
+	w.save(OTHER)
+	t.eq(Store.read(Store.path_for(OTHER)).found, true, "also under another name, without a change")
+	w.close()
+	_clear()
+
+
 func test_saves_once_and_only_what_changed(t):
 	_clear()
 	var w = World.new()
@@ -380,6 +296,7 @@ func test_tries_again_after_a_failed_write(t):
 	w.save(MAP)
 	t.eq(Store.read(Store.path_for(MAP)).found, false, "not written")
 	t.ok(w.main._status.text.begins_with("Couldn't save"), "says so")
+	t.eq(w.global.is_modified, true, "and closing asks first")
 	d.remove(blocked)
 	w.save(MAP)
 	t.eq(Store.read(Store.path_for(MAP)).found, true, "with the next save")
@@ -394,7 +311,7 @@ func test_says_so_when_the_next_map_has_no_grid(t):
 	var w = World.new()
 	w.open(null)
 	w.global.canvas.free()
-	w.global.canvas = FakeCanvas.new()
+	w.global.canvas = World.FakeCanvas.new()
 	w.global.canvas.grid_tool.pattern = 0
 	w.global.add_child(w.global.canvas)
 	w.global.map_file_path = MAP

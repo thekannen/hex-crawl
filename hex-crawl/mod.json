@@ -2,7 +2,7 @@
   "app": "wonderdraft",
   "id": "hex-crawl",
   "name": "Hex Crawl",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "entry": "main.gd",
   "supported_wonderdraft": ["1.1.8.2"],
   "icon": "icon.png",

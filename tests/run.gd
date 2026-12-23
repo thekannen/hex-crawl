@@ -8,6 +8,7 @@ const TEST_FILES = [
 	"res://tests/test_overlay.gd",
 	"res://tests/test_store.gd",
 	"res://tests/test_main.gd",
+	"res://tests/test_player.gd",
 ]
 
 

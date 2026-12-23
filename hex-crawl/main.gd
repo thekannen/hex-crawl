@@ -1,25 +1,25 @@
 extends Node
-# Hex Crawl: numbers the hexes or squares of the map's grid.
+# Hex Crawl: numbers the hexes or squares of the map's grid, and exports player maps
+# that hide the ones not explored yet (player.gd).
 #
-# The numbers are drawn over the map, not added to it. The settings belong to a map
+# All is drawn over the map, not added to it. The settings belong to a map
 # and are kept in a small file beside it, written when Wonderdraft saves the map.
 
 const Cells = preload("cells.gd")
 const Numbering = preload("numbering.gd")
 const Overlay = preload("overlay.gd")
+const Player = preload("player.gd")
 const Store = preload("store.gd")
 
-const MOST = 20000  # cells; more would be too small to read, and slow
 const HEADER = Color(0.93, 0.76, 0.45)
 const LAST_USED = "last-used.json"
-const LIVE = 2000  # cells; with more, numbers wait until a change is over
-const PAUSE_MS = 150
 const CHOICES = ["style", "corner", "place"]  # settings with a dropdown
 const NUMBERS = ["first_column", "first_row"]  # and with a box to type in
 const REST_MS = 1000  # how long a setting must rest before it is kept as last used
 
 var settings = Store.clean(null)
 
+var _player = Player.new()
 var _data_dir = ""
 var _controls = {}  # setting -> its control
 var _labels = {}  # setting -> the label that grays out with it
@@ -33,13 +33,19 @@ var _drawn = null  # what the numbers on the map were made from
 var _changed = true  # the settings, since they were drawn
 var _waiting = null  # the grid a large change waits with
 var _due = 0  # and until when
-var _unsaved = false  # the settings, since the file beside the map was written
+var _unsaved = false  # settings or explored cells, since the file beside the map was written
 var _kept_for = null  # path of the map that file belongs to
 var _file = {}  # all that was in that file
 var _trouble = ""  # what is wrong with that file, for the panel
 var _backup = false  # what is being saved, or is next, is a backup
+var _before_save = [null, false]  # the map's path, and whether it had changes
 var _seen = false  # the save going on has been dealt with
 var _keep_at = 0  # when to keep the settings as last used; 0 = nothing to keep
+
+
+func _init():
+	add_child(_player)
+	_player.connect("changed", self, "_mark_unsaved")
 
 
 func _cartouche_init(info):
@@ -93,6 +99,9 @@ func _build(panel):
 	# Wonderdraft's own colour for this can hardly be read on its dark panels.
 	outline.add_color_override("font_color_disabled", Color(1, 1, 1, 0.4))
 	_controls["outline"] = panel.AddControl(outline)
+	_gap(panel)
+	_header(panel, "Player map")
+	_player.build(panel)
 	_fill()
 
 
@@ -134,6 +143,11 @@ func _number(panel, key, text):
 
 
 func _row(panel, key, text, control):
+	_controls[key] = control
+	_labels[key] = labelled(panel, text, control)
+
+
+static func labelled(panel, text, control):
 	var row = HBoxContainer.new()
 	var label = Label.new()
 	label.text = text
@@ -142,8 +156,7 @@ func _row(panel, key, text, control):
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(control)
 	panel.AddControl(row)
-	_controls[key] = control
-	_labels[key] = label
+	return label
 
 
 # Shows the settings in the controls.
@@ -201,8 +214,7 @@ func _on_entered(text, box):
 func _input(event):
 	if not (event is InputEventMouseButton and event.pressed):
 		return
-	for key in _controls:
-		var control = _controls[key]
+	for control in _controls.values() + _player.controls():
 		var popup = null
 		if control is SpinBox:
 			control = control.get_line_edit()
@@ -231,6 +243,10 @@ func _on_changed(value):
 	_waiting = null
 	_keep_at = OS.get_ticks_msec() + REST_MS
 	_gray_out()
+	_mark_unsaved()
+
+
+func _mark_unsaved():
 	if _canvas_id != 0:
 		_unsaved = true
 		# So Wonderdraft asks to save before it closes the map.
@@ -285,6 +301,7 @@ func _look(global):
 		_start_map(canvas, global.map_file_path)
 	_watch_saves(global)
 	_draw(canvas)
+	_player.look(global, canvas)
 
 
 # Wonderdraft builds a new canvas for each map, and takes the old numbers with it.
@@ -303,20 +320,21 @@ func _start_map(canvas, map_path):
 		var beside = Store.path_for(map_path)
 		var read = Store.read(beside)
 		if read.broken:
-			_trouble = "Can't read %s, so this map has no numbers." % beside.get_file()
+			_trouble = "Can't read %s, so this map has no numbers and no explored cells." % beside.get_file()
 			print("hex-crawl: can't read %s; numbers are off for this map" % beside)
 		elif read.found:
 			_file = read.data
 			settings = Store.numbers_in(_file)
 	_fill()
+	_player.start(canvas, Store.explored_in(_file))
 
 
 func _draw(canvas):
 	var sig = Cells.signature(canvas.grid_tool) if settings.show else null
-	if not _changed and _same(sig, _drawn):
+	if not _changed and Cells.same(sig, _drawn):
 		return
 	var many = 0 if sig == null else Cells.estimate(sig)
-	if many > LIVE and many <= MOST and not _rested(sig):
+	if many > Cells.LIVE and many <= Cells.MOST and not _rested(sig):
 		return
 	_make(sig)
 
@@ -329,7 +347,7 @@ func _make(sig):
 	if sig == null:
 		_tell("This map has no grid. Add one with Wonderdraft's Grid tool." if settings.show else _trouble)
 		return
-	if Cells.estimate(sig) > MOST:
+	if Cells.estimate(sig) > Cells.MOST:
 		_tell("Too many cells to number. Make the grid larger.")
 		return
 	var texts = Numbering.texts(Cells.find(sig), settings.style, settings.corner,
@@ -344,14 +362,10 @@ func _make(sig):
 # of a slider.
 func _rested(sig):
 	var now = OS.get_ticks_msec()
-	if not _same(sig, _waiting):
+	if not Cells.same(sig, _waiting):
 		_waiting = sig
-		_due = now + PAUSE_MS
+		_due = now + Cells.PAUSE_MS
 	return now >= _due
-
-
-func _same(a, b):
-	return typeof(a) == typeof(b) and a == b
 
 
 # The letters of Wonderdraft's own panels.
@@ -364,14 +378,18 @@ func _letters():
 # --- Files ---
 
 # Follows a save of the user's own, once. A backup isn't one: after another map
-# failed to open, it would put this map's settings beside that one.
+# failed to open, it would put this map's settings beside that one. But a backup can be
+# due when the user saves. Only their save changes the path, or that there are changes.
 func _watch_saves(global):
 	if not global.is_saving:
 		_backup = global.get("is_backup_queued") == true  # gd30-ok: Object.get
 		_seen = false
+		_before_save = [global.map_file_path, global.is_modified]
 		return
 	var path = global.map_file_path
-	if _seen or _backup or path == null or global.is_modified:
+	if _seen or path == null or global.is_modified:
+		return
+	if _backup and path == _before_save[0] and not _before_save[1]:
 		return
 	if not _unsaved and path == _kept_for:
 		return
@@ -379,11 +397,13 @@ func _watch_saves(global):
 		return
 	_seen = true
 	var beside = Store.path_for(path)
-	if settings.show or Store.read(beside).found:  # a map without numbers needs no file
-		var err = Store.write(beside, _file, settings)
+	var explored = _player.data()
+	if settings.show or explored != null or Store.read(beside).found:  # an unused one needs no file
+		var err = Store.write(beside, _file, settings, explored)
 		if err != OK:  # still unsaved, so tried again with the next save
 			_say("Couldn't save %s. Save the map again to retry." % beside.get_file())
 			print("hex-crawl: can't write %s (error %d)" % [beside, err])
+			global.set_modified()  # or it would close without a question
 			return
 		_say(_told)
 	_unsaved = false

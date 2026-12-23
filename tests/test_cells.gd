@@ -35,6 +35,9 @@ func test_signature(t):
 	tool_.pattern = 0
 	t.eq(Cells.signature(tool_), null, "pattern None")
 	tool_.pattern = 3
+	tool_.hex_size = 0
+	t.eq(Cells.signature(tool_), null, "no size")
+	tool_.hex_size = 60.0
 	tool_.half_width = null
 	t.eq(Cells.signature(tool_), null, "not measured yet")
 	tool_.grid.free()
@@ -137,3 +140,89 @@ func test_estimate(t):
 		var sig = _sig(pattern, 32, Vector2(0, 0), Vector2(2048, 2048))
 		var n = Cells.find(sig).cells.size()
 		t.ok(abs(Cells.estimate(sig) - n) < n * 0.05, "%d is about %d" % [Cells.estimate(sig), n])
+
+
+# Every point of the map is in one cell of the covering, and inside that cell's
+# outline: nothing is left over at the edge.
+func test_covering_leaves_nothing_out(t):
+	for pattern in [1, 2, 3]:
+		for size in [47.0, 128.0, 900.0]:
+			for offset in [Vector2(0, 0), Vector2(37, -21), Vector2(-size * 0.49, size * 0.99), Vector2(2000.5, -3000)]:
+				var sig = _sig(pattern, size, offset, Vector2(701, 503))
+				var lines = Cells.covering(sig)
+				var missing = 0
+				var outside = 0
+				var used = {}
+				for x in range(0, 702, 6):
+					for y in [0, 1, 250, 377, 502, 503]:
+						missing += _miss(sig, lines, used, Vector2(x, y))
+				for y in range(0, 504, 6):
+					for x in [0, 1, 350, 555, 700, 701]:
+						missing += _miss(sig, lines, used, Vector2(x, y))
+				t.eq(missing, 0, "nothing left out: %d, %s, %s" % [pattern, size, offset])
+				var all = 0
+				for line in lines:
+					all += lines[line].size()
+					for along in lines[line]:
+						var at = Cells.middle(sig, line, along)
+						var near = Vector2(clamp(at.x, 0, 701), clamp(at.y, 0, 503))
+						if near.distance_to(at) > size * 0.75:
+							outside += 1
+				t.eq(outside, 0, "none far off the map")
+				t.ok(used.size() <= all, "no cell but those")
+
+
+func _miss(sig, lines, used, p):
+	var cell = Cells.cell_at(sig, p)
+	used[cell] = true
+	if not lines.has(int(cell.x)) or not int(cell.y) in lines[int(cell.x)]:
+		return 1
+	return 0 if _inside(p - Cells.middle(sig, cell.x, cell.y), Cells.outline(sig, 0.01)) else 1
+
+
+func _inside(p, corners):
+	for i in range(corners.size()):
+		var a = corners[i]
+		var b = corners[(i + 1) % corners.size()]
+		if (b - a).dot((p - a).tangent()) < 0:
+			return false
+	return true
+
+
+# A cell that only seems to reach the map would be counted, and could never be clicked.
+func test_covering_has_no_cell_that_cannot_be_clicked(t):
+	for pattern in [1, 2, 3]:
+		for offset in [Vector2(0, 0), Vector2(37, -21), Vector2(-60, 11)]:
+			var sig = _sig(pattern, 64, offset, Vector2(300, 200))
+			var lines = Cells.covering(sig)
+			var hit = {}
+			for y in range(0, 401):
+				for x in ([0, 0.5, 1, 299, 299.5, 300] if y % 2 == 1 else range(0, 301, 2)):
+					hit[Cells.cell_at(sig, Vector2(x, y / 2.0))] = true
+			for x in range(0, 601):
+				for y in [0, 0.3, 199.7, 200]:
+					hit[Cells.cell_at(sig, Vector2(x / 2.0, y))] = true
+			var all = 0
+			for line in lines:
+				all += lines[line].size()
+			t.eq(hit.size(), all, "as many as can be hit: %d, %s" % [pattern, offset])
+
+
+func test_middle_and_cell_at(t):
+	for pattern in [1, 2, 3]:
+		var sig = _sig(pattern, 100, Vector2(13, -7))
+		for c in Cells.find(sig).cells:
+			var cell = Cells.cell_at(sig, c[0] + Vector2(30, -25))
+			t.ok(Cells.middle(sig, cell.x, cell.y).distance_to(c[0]) < 0.01, "the same middles as the numbers have")
+
+
+func test_outline_grows(t):
+	for pattern in [1, 2, 3]:
+		var sig = _sig(pattern, 100)
+		var corners = Cells.outline(sig, 1.0)
+		t.eq(corners.size(), 4 if pattern == 1 else 6, "corners")
+		for i in range(corners.size()):
+			var side = (corners[i] + corners[(i + 1) % corners.size()]) / 2
+			t.ok(abs(side.length() - 51) < 0.01, "each side one further out")
+	t.ok(abs(Cells.outline(_sig(2, 100), 0.0)[0].y) < 0.01, "flat hexes have a corner to the right")
+	t.ok(abs(Cells.outline(_sig(3, 100), 0.0)[1].x) < 0.01, "pointed ones one at the bottom")

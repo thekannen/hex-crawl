@@ -113,3 +113,69 @@ func test_a_file_without_numbers_is_fine(t):
 	t.eq(Store.numbers_in(got.data).show, false, "no numbers")
 	Store.write(PATH, got.data, Store.clean(null))
 	t.ok(Store.read(PATH).data.has("fog"), "the rest is kept")
+
+
+func test_explored(t):
+	var none = Store.explored_in({})
+	t.eq([none.on, none.cells, none.grid], [false, [], []], "nothing at first")
+	var good = {"on": true, "color": "80112233", "grid": [2, 128.0, 0, 0, 1024, 768], "cells": [1, 2, -3, 4]}
+	var got = Store.explored_in({"explored": good})
+	t.eq([got.on, got.cells.size(), got.grid.size()], [true, 4, 6], "kept")
+	t.eq(got.color, "ff112233", "never see-through")
+	for bad in [{"cells": [1]}, {"cells": [1, "2"]}, {"cells": "all"}, {"grid": [2, 128]}, {"grid": null}, {"grid": [2, 1, 0, 0, null, 5]}]:
+		var data = good.duplicate()
+		for key in bad:
+			data[key] = bad[key]
+		t.eq(Store.explored_in({"explored": data}).cells, [], "nothing explored: %s" % str(bad))
+	for text in ["1e999", "-1e999", "0e999"]:  # infinite, and not a number
+		var data = parse_json('{"on": true, "grid": [2, %s, 0, 0, 1024, 768], "cells": [1, 2]}' % text)
+		t.eq(Store.explored_in({"explored": data}).cells, [], "nothing explored: " + text)
+		data = parse_json('{"grid": [2, 128, 0, 0, 1024, 768], "cells": [1, %s]}' % text)
+		t.eq(Store.explored_in({"explored": data}).cells, [], "nor with such a cell")
+		t.eq(Store.clean({"size": parse_json("[%s]" % text)[0]}).size, Store.DEFAULTS.size, "nor such a size")
+	var many = good.duplicate()
+	many.cells = []
+	many.cells.resize(Store.MOST + 2)
+	for i in range(many.cells.size()):
+		many.cells[i] = 1
+	t.eq(Store.explored_in({"explored": many}).cells, [], "more than any map has")
+	t.eq(Store.explored_in({"explored": {"on": 1, "color": "no"}}).on, false, "wrong kinds")
+	t.eq(Store.explored_in({"explored": {"color": "no"}}).color, Store.EXPLORED.color, "no color")
+
+
+func test_a_huge_file_is_not_read(t):
+	_clear()
+	_put(PATH, '{"numbers": {}, "later": "x"}')
+	t.eq(Store.read(PATH).broken, false, "a small one is")
+	var f = File.new()
+	f.open(PATH, File.WRITE)
+	f.store_string('{"later": "')
+	var part = PoolByteArray()
+	part.resize(Store.LARGEST)
+	for i in range(0, part.size(), 1000):
+		part[i] = 65
+	f.store_buffer(part)
+	f.store_string('"}')
+	f.close()
+	t.eq(Store.read(PATH).broken, true, "not this one")
+	_clear()
+
+
+func test_explored_there_and_back(t):
+	_clear()
+	_put(PATH, '{"format": 1, "numbers": {"show": true}, "later": [1]}')
+	var data = Store.read(PATH).data
+	Store.write(PATH, data, Store.clean(null))
+	t.ok(not Store.read(PATH).data.has("explored"), "nothing said about it")
+	var explored = {"on": true, "color": "ff112233", "grid": [2, 128.5, 0.25, -3, 1024, 768], "cells": [-1, 2]}
+	Store.write(PATH, data, Store.clean(null), explored)
+	data = Store.read(PATH).data
+	var got = Store.explored_in(data)
+	t.eq([got.grid[1], got.grid[2], got.cells[0], got.cells[1]], [128.5, 0.25, -1.0, 2.0], "back again")
+	t.ok(data.has("later"), "beside what a later version said")
+	# As 0.1.0 does it, which knows nothing of this.
+	Store.write(PATH, data, Store.clean({"size": 11}))
+	t.eq(Store.explored_in(Store.read(PATH).data).cells.size(), 2, "kept by who doesn't know it")
+	_put(PATH, '{"numbers": {}, "explored": [1, 2]}')
+	t.eq(Store.read(PATH).broken, true, "not to be overwritten")
+	_clear()
